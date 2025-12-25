@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#081018" />
+  <title>🎄 圣诞树</title>
+  <style>
+    :root { color-scheme: dark; }
+    html, body { height: 100%; margin: 0; background: radial-gradient(1200px 800px at 50% 20%, #122032 0%, #070b12 55%, #05070c 100%); overflow: hidden; }
+    canvas { display:block; width:100vw; height:100vh; touch-action: manipulation; }
+    .hint{
+      position: fixed; left: 0; right: 0; bottom: 12px;
+      text-align: center; font: 12px/1.2 system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      color: rgba(255,255,255,.72); letter-spacing: .2px; user-select:none; pointer-events:none;
+      text-shadow: 0 2px 10px rgba(0,0,0,.6);
+    }
+    .badge{
+      position: fixed; top: 10px; left: 10px;
+      font: 12px/1 system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      color: rgba(255,255,255,.7);
+      background: rgba(0,0,0,.25);
+      border: 1px solid rgba(255,255,255,.12);
+      padding: 8px 10px; border-radius: 10px; backdrop-filter: blur(8px);
+      user-select:none;
+    }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="badge">点击/轻触：换配色　双击：切换雪量</div>
+<div class="hint">祝你圣诞快乐 🎄</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: true });
+
+  const DPR = () => Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+  let w = 0, h = 0, dpr = 1;
+
+  function resize() {
+    dpr = DPR();
+    w = Math.floor(innerWidth);
+    h = Math.floor(innerHeight);
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  addEventListener('resize', resize, { passive: true });
+  resize();
+
+  // Theme palettes (tree lights)
+  const palettes = [
+    ['#ff4d6d','#ffd166','#06d6a0','#4cc9f0','#b517ff'], // colorful
+    ['#ffd166','#ffea9f','#fff2cc','#ffe7a6','#fff8e6'], // warm white
+    ['#ff3b3b','#22c55e','#ffd166','#60a5fa','#f472b6'], // classic
+    ['#a78bfa','#60a5fa','#34d399','#fbbf24','#fb7185'], // pastel
+  ];
+  let paletteIndex = 0;
+  let heavySnow = false;
+
+  // Ornaments/lights points on tree
+  const lights = [];
+  const branches = [];
+  const sparkles = [];
+
+  const rand = (a,b)=>a + Math.random()*(b-a);
+  const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+
+  function buildTree() {
+    lights.length = 0;
+    branches.length = 0;
+    sparkles.length = 0;
+
+    const cx = w/2;
+    const topY = h*0.12;
+    const bottomY = h*0.82;
+    const treeH = bottomY - topY;
+    const baseW = Math.min(w*0.62, treeH*0.95);
+
+    // Branch layers
+    const layers = 12;
+    for (let i=0; i<layers; i++) {
+      const t = i/(layers-1);
+      const y = topY + t*treeH;
+      const halfW = (t*t)*baseW*0.5 + 12;
+      branches.push({ y, halfW, t });
+    }
+
+    // Lights distributed within tree silhouette
+    const count = Math.floor((w*h)/5000); // density
+    for (let i=0; i<count; i++) {
+      // sample inside triangle-ish silhouette
+      const t = Math.pow(Math.random(), 0.55); // bias towards bottom
+      const y = topY + t*treeH;
+      const halfW = (t*t)*baseW*0.5 + 10;
+      const x = cx + rand(-halfW, halfW);
+
+      const r = rand(2.2, 4.2);
+      const phase = rand(0, Math.PI*2);
+      const speed = rand(0.6, 1.6);
+      const colorIndex = Math.floor(rand(0, palettes[paletteIndex].length));
+      lights.push({ x, y, r, phase, speed, colorIndex, tw: rand(0.3, 1.0) });
+    }
+
+    // A few bigger ornaments
+    const balls = Math.max(10, Math.floor(count*0.06));
+    for (let i=0;i<balls;i++){
+      const t = Math.pow(Math.random(), 0.65);
+      const y = topY + t*treeH;
+      const halfW = (t*t)*baseW*0.5 + 10;
+      const x = cx + rand(-halfW, halfW);
+      lights.push({ x, y, r: rand(6, 10), phase: rand(0,Math.PI*2), speed: rand(0.25,0.6), colorIndex: Math.floor(rand(0, palettes[paletteIndex].length)), ball: true, tw: rand(0.15,0.35) });
+    }
+
+    // Star
+    const star = { x: cx, y: topY - 8, r: 18 };
+    lights.push({ ...star, star: true, phase: 0, speed: 0.8, colorIndex: 0, tw: 0.8 });
+
+    // Sparkles burst around star
+    for (let i=0;i<36;i++){
+      sparkles.push({
+        x: cx, y: topY - 8,
+        vx: Math.cos(i/36*Math.PI*2)*rand(0.15,0.9),
+        vy: Math.sin(i/36*Math.PI*2)*rand(0.15,0.9),
+        a: rand(0.2, 0.95),
+        r: rand(1, 2.2),
+        t: rand(0, Math.PI*2)
+      });
+    }
+  }
+
+  // Snow particles
+  const snow = [];
+  function spawnSnow(n) {
+    for (let i=0;i<n;i++){
+      snow.push({
+        x: rand(0,w),
+        y: rand(-h, h),
+        r: rand(0.8, 2.6),
+        vy: rand(0.4, 1.6),
+        vx: rand(-0.25, 0.25),
+        wob: rand(0.8, 2.2),
+        ph: rand(0, Math.PI*2),
+        a: rand(0.35, 0.85)
+      });
+    }
+  }
+
+  function rebuildAll(){
+    buildTree();
+    snow.length = 0;
+    spawnSnow(heavySnow ? Math.floor((w*h)/3500) : Math.floor((w*h)/6500));
+  }
+
+  rebuildAll();
+  addEventListener('resize', rebuildAll, { passive: true });
+
+  // Interaction
+  let lastTap = 0;
+  function onTap(){
+    const now = performance.now();
+    if (now - lastTap < 320) {
+      heavySnow = !heavySnow;
+      rebuildAll();
+    } else {
+      paletteIndex = (paletteIndex + 1) % palettes.length;
+      rebuildAll();
+    }
+    lastTap = now;
+  }
+  canvas.addEventListener('click', onTap, { passive: true });
+  canvas.addEventListener('touchend', (e) => { e.preventDefault(); onTap(); }, { passive: false });
+
+  function drawStar(x,y,r,glow){
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(-Math.PI/2);
+    const spikes = 5;
+    const outer = r;
+    const inner = r*0.45;
+
+    // Glow
+    const g = ctx.createRadialGradient(0,0,1,0,0,outer*2.4);
+    g.addColorStop(0, `rgba(255,240,180,${0.55*glow})`);
+    g.addColorStop(1, `rgba(255,240,180,0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0,0,outer*2.4,0,Math.PI*2);
+    ctx.fill();
+
+    // Star body
+    ctx.beginPath();
+    for (let i=0;i<spikes;i++){
+      ctx.lineTo(Math.cos(i*Math.PI*2/spikes)*outer, Math.sin(i*Math.PI*2/spikes)*outer);
+      ctx.lineTo(Math.cos((i*Math.PI*2/spikes)+Math.PI/spikes)*inner, Math.sin((i*Math.PI*2/spikes)+Math.PI/spikes)*inner);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffe08a';
+    ctx.shadowColor = 'rgba(255,210,120,.7)';
+    ctx.shadowBlur = 20*glow;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTree(time){
+    const tsec = time/1000;
+    const cx = w/2;
+    const topY = h*0.12;
+    const bottomY = h*0.82;
+    const treeH = bottomY - topY;
+    const baseW = Math.min(w*0.62, treeH*0.95);
+
+    // Background vignette
+    ctx.clearRect(0,0,w,h);
+
+    // Ground glow
+    const ground = ctx.createRadialGradient(cx, bottomY+30, 30, cx, bottomY+30, Math.min(w,h)*0.9);
+    ground.addColorStop(0, 'rgba(120,200,255,.08)');
+    ground.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = ground;
+    ctx.fillRect(0,0,w,h);
+
+    // Tree silhouette gradient
+    const treeGrad = ctx.createLinearGradient(cx, topY, cx, bottomY);
+    treeGrad.addColorStop(0, '#0c3b2e');
+    treeGrad.addColorStop(1, '#052016');
+
+    // Draw layered branches
+    ctx.save();
+    ctx.globalAlpha = 0.95;
+    ctx.fillStyle = treeGrad;
+    branches.forEach((b, i) => {
+      const y = b.y;
+      const halfW = b.halfW;
+      const wave = Math.sin(tsec*1.2 + i*0.6)*0.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - halfW, y);
+      ctx.quadraticCurveTo(cx, y + 18 + wave*8, cx + halfW, y);
+      ctx.quadraticCurveTo(cx, y - 10 - wave*4, cx - halfW, y);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // Trunk
+    const trunkW = clamp(baseW*0.10, 26, 44);
+    const trunkH = treeH*0.14;
+    ctx.fillStyle = '#3a2a1a';
+    ctx.globalAlpha = 0.9;
+    ctx.fillRect(cx - trunkW/2, bottomY - trunkH*0.2, trunkW, trunkH);
+
+    // Lights and ornaments
+    const pal = palettes[paletteIndex];
+    for (const p of lights){
+      const flicker = (Math.sin(tsec*p.speed + p.phase) * 0.5 + 0.5);
+      const tw = 0.35 + flicker * 0.65;
+      const glow = p.tw ? (0.35 + flicker * p.tw) : tw;
+
+      if (p.star){
+        drawStar(p.x, p.y, p.r, glow);
+        continue;
+      }
+
+      const color = pal[p.colorIndex % pal.length];
+
+      // Glow
+      ctx.beginPath();
+      const gr = p.ball ? p.r*3.2 : p.r*3.8;
+      const g = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, gr);
+      g.addColorStop(0, hexToRgba(color, 0.30*glow));
+      g.addColorStop(1, hexToRgba(color, 0));
+      ctx.fillStyle = g;
+      ctx.arc(p.x, p.y, gr, 0, Math.PI*2);
+      ctx.fill();
+
+      // Body
+      ctx.beginPath();
+      ctx.fillStyle = hexToRgba(color, p.ball ? (0.80) : (0.95));
+      ctx.shadowColor = hexToRgba(color, 0.9);
+      ctx.shadowBlur = (p.ball ? 18 : 12) * glow;
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      ctx.fill();
+
+      // Highlight
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.beginPath();
+      ctx.arc(p.x - p.r*0.25, p.y - p.r*0.25, p.r*0.35, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // Garland (subtle)
+    ctx.globalAlpha = 0.25;
+    ctx.strokeStyle = 'rgba(255,215,130,.35)';
+    ctx.lineWidth = 2;
+    for (let k=0;k<6;k++){
+      const y = topY + (k/6)*treeH + 36;
+      const t = (y-topY)/treeH;
+      const halfW = (t*t)*baseW*0.5 + 10;
+      ctx.beginPath();
+      ctx.moveTo(cx - halfW, y);
+      ctx.quadraticCurveTo(cx, y + 28 + Math.sin(tsec*1.1 + k)*8, cx + halfW, y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Sparkles near star
+    for (const s of sparkles){
+      s.t += 0.02;
+      const px = s.x + Math.cos(s.t)*10 + s.vx*120*Math.sin(tsec*0.6);
+      const py = s.y + Math.sin(s.t)*8 + s.vy*90*Math.cos(tsec*0.6);
+      ctx.fillStyle = `rgba(255,240,200,${0.12*s.a})`;
+      ctx.beginPath();
+      ctx.arc(px, py, s.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  function drawSnow(time){
+    const tsec = time/1000;
+    ctx.save();
+    for (const f of snow){
+      f.ph += 0.01 * f.wob;
+      f.x += f.vx + Math.sin(f.ph)*0.35;
+      f.y += f.vy;
+      if (f.y > h + 10) { f.y = rand(-80, -10); f.x = rand(0,w); }
+      if (f.x < -10) f.x = w + 10;
+      if (f.x > w + 10) f.x = -10;
+
+      ctx.fillStyle = `rgba(255,255,255,${f.a})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+    // a faint haze
+    const haze = ctx.createLinearGradient(0,0,0,h);
+    haze.addColorStop(0, 'rgba(255,255,255,0.02)');
+    haze.addColorStop(1, 'rgba(255,255,255,0.00)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0,0,w,h);
+    ctx.restore();
+  }
+
+  function hexToRgba(hex, a){
+    const h = hex.replace('#','').trim();
+    const bigint = parseInt(h.length===3 ? h.split('').map(ch=>ch+ch).join('') : h, 16);
+    const r = (bigint >> 16) & 255;
+    const g = (bigint >> 8) & 255;
+    const b = bigint & 255;
+    return `rgba(${r},${g},${b},${a})`;
+  }
+
+  let last = 0;
+  function frame(t){
+    // cap delta to keep stable on mobile
+    const dt = Math.min(0.05, (t-last)/1000 || 0.016);
+    last = t;
+
+    drawTree(t);
+    drawSnow(t);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
